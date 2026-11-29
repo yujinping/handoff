@@ -89,6 +89,13 @@ handoff save --client codex --goal "..." --state "..." \
 没有待接手时不要把它当错误刷屏：MCP 返回 `found: false`，REST 回 404，本地 CLI 是**退出码 1 + stderr
 `handoff: no handoff pending for <repo>`**（不是在 stdout 打 JSON）。一句「这个仓库没有待接手的交接」带过即可。
 
+用户确信有交接却没看到时，跑 `handoff doctor`：它会说明本机在用哪套数据（本地库 / 远程服务 / `.local` 文件），
+以及客户端与终端是不是各连各的。按输出修数据源，别在分叉的库之间反复试。
+
+数据源只由一份固定配置决定（`handoff config` 查看，`handoff config init` 生成 `~/.handoff/config.toml`），
+一个实例只认一个源。不要把 `HANDOFF_SERVER` 塞回 shell：环境变量优先级更高，会让配置失效并重新制造分叉。
+要换源就把待接手一起搬走（`handoff migrate --from local --to remote`）。
+
 ## 降级：本地文件模式
 
 只在 MCP 和 CLI 都不可用时使用。文件是给「下一个会话」看的，路径和文件名必须可预测，不能每次自创。

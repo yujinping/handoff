@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "194ce3a1-0cfb-42ac-9721-1ea188a6247a",
+  "status": "current",
+  "command": "deliver",
+  "type": "architecture",
+  "input": "/Users/yujinping/data/workspace/personal-open-source/handoff/.archify/architecture-handoff-20261127-233352/candidate.json",
+  "output": "/Users/yujinping/data/workspace/personal-open-source/handoff/docs/arch/handoff-architecture.html",
+  "specification": {
+    "sha256": "4c328a22d6d55f70670ac3c570f725d08457fa4c6b1d863be3969202d37e4add",
+    "bytes": 7455
+  },
+  "artifact": {
+    "sha256": "4994464969f836fd95ed034bf4ac6d3c33da4f0abfd4e2804147bddc72b6ad36",
+    "bytes": 966331
+  }
+}

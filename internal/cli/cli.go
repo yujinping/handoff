@@ -24,6 +24,7 @@ import (
 	"github.com/yujinping/handoff/internal/buildinfo"
 	"github.com/yujinping/handoff/internal/clientsync"
 	"github.com/yujinping/handoff/internal/config"
+	"github.com/yujinping/handoff/internal/doctor"
 	"github.com/yujinping/handoff/internal/httpapi"
 	"github.com/yujinping/handoff/internal/mcpserver"
 	gitrepo "github.com/yujinping/handoff/internal/repo"
@@ -42,6 +43,10 @@ const usage = `handoff —— 按远程 git 仓库交接 AI 会话现场
   handoff list --repo R [--limit N] [--json]    列出待接手
   handoff load --repo R [--workstream W]        读取最新交接
   handoff ack  --repo R [--workstream W]        确认已接手
+  handoff doctor [--repo R] [--json]            体检：数据源、客户端、待接手
+  handoff config [show|init|path] [--json]      查看或初始化唯一配置文件
+  handoff import-md [--dir D] [--repo R] [--keep] [--dry-run]  收编 .local/handoff/*.md
+  handoff migrate --from SRC --to DST [--repo R] [--dry-run]   把待接手搬到另一个源
   handoff token add --name N [--scope R]        创建远程 token
   handoff token list / revoke ID                管理 token
   handoff token sync [--file PATH] [--check]    把 token 写进各 MCP 客户端配置
@@ -51,6 +56,10 @@ const usage = `handoff —— 按远程 git 仓库交接 AI 会话现场
   --db PATH        数据库路径（默认 ~/.handoff/handoff.db，环境变量 HANDOFF_DB）
   --server URL     远程服务地址（环境变量 HANDOFF_SERVER）；设置后 save/list/load/ack 走 REST
   --token TOKEN    远程 token（环境变量 HANDOFF_TOKEN）
+  --mode MODE      强制 local 或 remote（默认取配置文件；临时看旧库用 --mode local）
+
+默认值依次取自 ~/.handoff/config.toml（HANDOFF_CONFIG 可改位置）、环境变量、内置默认；
+优先级：flag > 环境变量 > 配置文件 > 默认。一个实例只认一个源，用 handoff config 查看。
 
 退出码: 0 成功，1 业务错误，2 用法错误
 `
@@ -60,6 +69,10 @@ func Main(args []string) int {
 	if len(args) == 0 {
 		fmt.Fprint(os.Stderr, usage)
 		return 2
+	}
+	if err := checkConfig(); err != nil {
+		fmt.Fprintf(os.Stderr, "handoff: %v\n", err)
+		return 1
 	}
 	switch args[0] {
 	case "init":
@@ -76,6 +89,14 @@ func Main(args []string) int {
 		return cmdLoad(args[1:])
 	case "ack":
 		return cmdAck(args[1:])
+	case "doctor":
+		return cmdDoctor(args[1:])
+	case "config":
+		return cmdConfig(args[1:])
+	case "import-md":
+		return cmdImportMD(args[1:])
+	case "migrate":
+		return cmdMigrate(args[1:])
 	case "token":
 		return cmdToken(args[1:])
 	case "version", "--version", "-v":
@@ -94,6 +115,7 @@ type common struct {
 	db     string
 	server string
 	token  string
+	mode   string
 }
 
 func newFlagSet(name string) *flag.FlagSet {
@@ -106,6 +128,7 @@ func (c *common) register(fs *flag.FlagSet) {
 	fs.StringVar(&c.db, "db", config.DefaultDB(), "SQLite 数据库路径")
 	fs.StringVar(&c.server, "server", config.DefaultServer(), "远程服务地址")
 	fs.StringVar(&c.token, "token", config.DefaultToken(), "远程访问 token")
+	fs.StringVar(&c.mode, "mode", config.Mode(), "生效模式：local 或 remote")
 }
 
 type backend interface {
@@ -115,14 +138,43 @@ type backend interface {
 	Ack(context.Context, string, string, string) (*store.Handoff, error)
 }
 
-// openBackend 根据是否设置 --server 选择本地直连或远程 REST。
-func openBackend(c common) (backend, func(), error) {
-	if c.server != "" {
-		if c.token == "" {
-			return nil, nil, errors.New("远程模式需要 token：用 --token 或 HANDOFF_TOKEN 指定")
-		}
-		return httpapi.NewClient(c.server, c.token), func() {}, nil
+// checkConfig 在动手之前校验配置文件：写错一个键比静默忽略更安全。
+func checkConfig() error {
+	path := config.Path()
+	if _, err := config.Load(); err != nil {
+		return fmt.Errorf("配置文件 %s 有误：%w", path, err)
 	}
+	return nil
+}
+
+// openBackend 根据是否设置 --server 选择本地直连或远程 REST。
+// 配置声明 remote 却没有地址时直接报错，不退到本地库。
+func openBackend(c common) (backend, func(), error) {
+	mode := c.mode
+	if mode == "" {
+		mode = config.Mode()
+	}
+	if mode == "remote" && c.server == "" {
+		return nil, nil, fmt.Errorf("remote 模式没有服务地址：在 %s 里填 server，或设 HANDOFF_SERVER", config.Path())
+	}
+	if mode == "local" {
+		st, err := store.Open(c.db)
+		if err != nil {
+			return nil, nil, err
+		}
+		return service.New(st), func() { _ = st.Close() }, nil
+	}
+	if c.server != "" {
+		tok := c.token
+		if tok == "" {
+			tok = readTokenFile()
+		}
+		if tok == "" {
+			return nil, nil, errors.New("远程模式需要 token：放进 token 文件，或用 --token、HANDOFF_TOKEN 指定")
+		}
+		return httpapi.NewClient(c.server, tok), func() {}, nil
+	}
+
 	st, err := store.Open(c.db)
 	if err != nil {
 		return nil, nil, err
@@ -407,6 +459,73 @@ func cmdAck(args []string) int {
 		return fail("%v", err)
 	}
 	return printJSON(wire.FromStore(h.RepoKey, h))
+}
+
+func cmdDoctor(args []string) int {
+	var c common
+	var repo string
+	var asJSON bool
+	fs := newFlagSet("doctor")
+	c.register(fs)
+	fs.StringVar(&repo, "repo", "", "项目键，不传则从当前目录推断")
+	fs.BoolVar(&asJSON, "json", false, "输出 JSON")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+
+	tok, source := resolveToken(c.token)
+	st := resolveSettings(fs, &c)
+	srv := c.server
+	if st.Effective == "local" {
+		srv = ""
+	}
+	rep := doctor.Collect(doctor.Options{
+		DBPath:       c.db,
+		Server:       srv,
+		Token:        tok,
+		TokenSource:  source,
+		Repo:         repo,
+		ConfigPath:   st.ConfigPath,
+		ConfigExists: st.ConfigExists,
+		ConfigMode:   st.Mode.Value,
+		ModeSource:   st.ModeSource,
+	})
+	if asJSON {
+		if code := printJSON(rep); code != 0 {
+			return code
+		}
+		return rep.ExitCode()
+	}
+	rep.Render(os.Stdout)
+	return rep.ExitCode()
+}
+
+// readTokenFile 读 token 文件里的明文，读不到返回空。
+func readTokenFile() string {
+	data, err := os.ReadFile(config.TokenFile())
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(data))
+}
+
+// resolveToken 按 --token、HANDOFF_TOKEN、token 文件的顺序取明文；取不到返回空。
+func resolveToken(explicit string) (string, string) {
+	if explicit != "" {
+		return explicit, "--token"
+	}
+	if v := config.DefaultToken(); v != "" {
+		return v, "HANDOFF_TOKEN"
+	}
+	data, err := os.ReadFile(config.TokenFile())
+	if err != nil {
+		return "", ""
+	}
+	tok := strings.TrimSpace(string(data))
+	if tok == "" {
+		return "", ""
+	}
+	return tok, config.TokenFile()
 }
 
 func cmdToken(args []string) int {

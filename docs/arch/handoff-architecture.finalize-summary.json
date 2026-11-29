@@ -1,0 +1,133 @@
+{
+  "schemaVersion": 1,
+  "ok": true,
+  "command": "finalize",
+  "status": "pass",
+  "type": "architecture",
+  "quality": "showcase",
+  "specification": {
+    "path": "/Users/yujinping/data/workspace/personal-open-source/handoff/.archify/architecture-handoff-20261127-233352/candidate.json",
+    "sha256": "4c328a22d6d55f70670ac3c570f725d08457fa4c6b1d863be3969202d37e4add",
+    "bytes": 7455
+  },
+  "artifact": {
+    "path": "/Users/yujinping/data/workspace/personal-open-source/handoff/docs/arch/handoff-architecture.html",
+    "sha256": "4994464969f836fd95ed034bf4ac6d3c33da4f0abfd4e2804147bddc72b6ad36",
+    "bytes": 966331
+  },
+  "gates": {
+    "validate": "pass",
+    "deliver": "pass",
+    "check": "pass",
+    "browser-check": "pass"
+  },
+  "diagnostics": [],
+  "diagnosticSummary": {
+    "total": 0,
+    "shown": 0,
+    "truncated": false
+  },
+  "evidence": {
+    "receipt": "/Users/yujinping/data/workspace/personal-open-source/handoff/docs/arch/handoff-architecture.finalize.json",
+    "summaryReceipt": "/Users/yujinping/data/workspace/personal-open-source/handoff/docs/arch/handoff-architecture.finalize-summary.json",
+    "browserCheckReceipt": "/Users/yujinping/data/workspace/personal-open-source/handoff/docs/arch/handoff-architecture.browser-check.json"
+  },
+  "repositoryReferences": {
+    "status": "verified",
+    "revision": "5c0fa1cc5207b0aa249a320bb227a764b500688c",
+    "count": 21
+  },
+  "update": {
+    "status": "current",
+    "installedVersion": "3.3.2",
+    "availableVersion": "3.3.2",
+    "releaseNotes": null,
+    "checkedAt": "2026-11-27T15:34:05.525Z",
+    "source": "network",
+    "noticeRequired": false,
+    "noticeText": null
+  },
+  "visualReview": "not-requested",
+  "durationMs": 28671,
+  "browserCheck": {
+    "requested": true,
+    "ran": true
+  },
+  "visualReviewRecommendation": {
+    "action": "inspect-route-readability",
+    "signals": {
+      "resolvedCrossovers": 2,
+      "routesOverSuggestedBends": 1
+    },
+    "reason": "Automated gates passed, but crossings or detours still need perceptual review before claiming visual quality.",
+    "affectedRoutes": {
+      "crossings": [
+        {
+          "left": {
+            "id": "cli-to-service",
+            "from": "cli",
+            "to": "service",
+            "label": "本地模式 · 直接调用",
+            "collectionIndex": 5,
+            "artifactIndex": 6
+          },
+          "right": {
+            "id": "stdio-to-tools",
+            "from": "stdio",
+            "to": "mcp_tools",
+            "label": "进程内",
+            "collectionIndex": 6,
+            "artifactIndex": 7
+          },
+          "point": [
+            300,
+            614
+          ]
+        },
+        {
+          "left": {
+            "id": "stdio-to-tools",
+            "from": "stdio",
+            "to": "mcp_tools",
+            "label": "进程内",
+            "collectionIndex": 6,
+            "artifactIndex": 7
+          },
+          "right": {
+            "id": "cli-to-repo",
+            "from": "cli",
+            "to": "repo_key",
+            "label": "未传 --repo 时探测 git origin",
+            "collectionIndex": 13,
+            "artifactIndex": 14
+          },
+          "point": [
+            257.4,
+            614
+          ]
+        }
+      ],
+      "detours": [
+        {
+          "relationship": {
+            "id": "cli-to-repo",
+            "from": "cli",
+            "to": "repo_key",
+            "label": "未传 --repo 时探测 git origin",
+            "collectionIndex": 13,
+            "artifactIndex": 14
+          },
+          "bends": 3,
+          "stretch": 1
+        }
+      ],
+      "truncated": false
+    },
+    "hints": [
+      "cli → service crosses stdio → mcp_tools: move the node of whichever is a branch, return, or second entrance to the other side of the main path, so that relationship runs through an empty corridor.",
+      "stdio → mcp_tools crosses cli → repo_key: move the node of whichever is a branch, return, or second entrance to the other side of the main path, so that relationship runs through an empty corridor.",
+      "cli → repo_key needs 3 bends: move node cli or repo_key so they share a row or column with matching centers, or sit diagonally with a clear corner."
+    ],
+    "repair": "Trace these relationships at the desktop viewport. For Architecture, use references/architecture-layout-repair.md: reflow a blocked main path or tangled connected scene, and repair an isolated defect locally only when the surrounding composition is accepted. Preserve all semantic content and user-fixed geometry. Rerun finalize once after the edit."
+  }
+}

@@ -32,7 +32,7 @@ curl -fsSL https://raw.githubusercontent.com/yujinping/handoff/main/scripts/inst
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/yujinping/handoff/main/scripts/install.sh \
-  | sh -s -- --version v0.2.5 --dir /usr/local/bin
+  | sh -s -- --version v0.2.7 --dir /usr/local/bin
 ```
 
 支持 Linux/macOS 的 amd64、arm64。Windows 用 PowerShell，自动识别架构、校验 SHA256 并加入用户 PATH：
@@ -44,14 +44,14 @@ irm https://raw.githubusercontent.com/yujinping/handoff/main/scripts/install.ps1
 默认装到 `%LOCALAPPDATA%\Programs\handoff`。指定版本或目录时，管道方式用环境变量：
 
 ```powershell
-$env:HANDOFF_VERSION='v0.2.5'; $env:HANDOFF_INSTALL_DIR='C:\tools'
+$env:HANDOFF_VERSION='v0.2.7'; $env:HANDOFF_INSTALL_DIR='C:\tools'
 irm https://raw.githubusercontent.com/yujinping/handoff/main/scripts/install.ps1 | iex
 ```
 
 仅支持 Windows x64；Windows on ARM 不提供构建，脚本会直接报错。下载脚本后也可直接传参：
 
 ```powershell
-.\install.ps1 -Version v0.2.5 -Dir C:\tools -NoPath
+.\install.ps1 -Version v0.2.7 -Dir C:\tools -NoPath
 ```
 
 其他方式：
@@ -97,6 +97,53 @@ handoff save < handoff.json
   "open_questions": ["Windows 上要不要保留 bat 包装"]
 }
 ```
+
+### 一个实例只认一个源：`handoff config`
+
+本机可能同时存在本地库、远程服务、`.local/handoff/*.md` 三套数据。为了让「现在连的是哪儿」可解释，一个实例只认一个源，并把它写进一份固定位置的配置：
+
+```bash
+handoff config init     # 写 ~/.handoff/config.toml（位置可用 HANDOFF_CONFIG 改）
+handoff config          # 看生效值，以及每一层是谁给的
+handoff config --json   # 给脚本
+```
+
+```toml
+mode = "remote"                      # local | remote
+server = "https://handoff.example.com"
+# db = "~/.handoff/handoff.db"
+# token_file = "~/.handoff/token"
+```
+
+优先级是 **flag > 环境变量 > 配置文件 > 内置默认**。`mode = "remote"` 却没给地址时直接报错，不会退回本地库——静默回退正是数据分叉的来源。
+想临时看一眼旧库，用 `--mode local` 或 `--mode remote` 覆盖一次，不用改文件。
+环境变量还在 shell 里时它会压过配置；长期使用建议只留这一份文件，`handoff config` 会把覆盖情况标出来。
+
+换源时把待接手一起搬过去：
+
+```bash
+handoff migrate --from local --to remote --dry-run   # 先看
+handoff migrate --from local --to remote             # 写入目标，再确认掉源
+```
+
+`.local/handoff/*.md` 是技能在没装 MCP 时的降级通道，CLI 和 MCP 都不读。收编进当前源后，原文件改名为 `*.md.imported`：
+
+```bash
+handoff import-md                                      # 默认读 ./.local/handoff
+handoff import-md --dir ~/x/.local/handoff --keep      # 指定目录并保留原文件
+```
+
+### 体检：handoff doctor
+
+一台机器上可能同时存在三套数据：本地 SQLite、远程服务（`HANDOFF_SERVER`）、以及技能降级用的 `.local/handoff/*.md`。
+`handoff doctor` 把配置文件的生效值、各套数据的真实状态和 MCP 客户端的配置摊开，指出哪里会分叉：
+
+```bash
+handoff doctor          # 人读的拓扑
+handoff doctor --json   # 给脚本
+```
+
+它只读：不建库、不改配置、不联网。发现 warn 级问题时退出码为 1，例如：客户端走远程而终端没设 `HANDOFF_SERVER`、配置文件说 `local` 但环境变量把它盖成了 `remote`、或者本地库还压着没搬走的待接手。
 
 ## 接入 AI 客户端（MCP）
 
