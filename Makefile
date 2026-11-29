@@ -1,8 +1,11 @@
 BIN     := handoff
 PKG     := github.com/yujinping/handoff
-VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null | sed 's/^v//' || echo 0.1.0-dev)
+# 版本号取最近 tag（v0.2.8 -> 0.2.8），没有 tag 时退到 0.0.1。
+# 不用 git describe --always：那会把 commit 推号（如 30cb167-dirty）当版本号发出去。
+VERSION ?= $(or $(shell git describe --tags --abbrev=0 2>/dev/null | sed 's/^v//'),0.0.1)
 COMMIT  := $(shell git rev-parse --short HEAD 2>/dev/null || echo dev)
 DATE    := $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
+BIN_DIR ?= $(HOME)/.local/bin
 LDFLAGS := -s -w \
 	-X $(PKG)/internal/buildinfo.Version=$(VERSION) \
 	-X $(PKG)/internal/buildinfo.Commit=$(COMMIT) \
@@ -25,8 +28,11 @@ fmt:
 vet:
 	go vet ./...
 
-install:
-	CGO_ENABLED=0 go install -trimpath -ldflags '$(LDFLAGS)' ./cmd/handoff
+# 与 scripts/install.sh 默认值一致：装到 ~/.local/bin，不写 GOPATH/bin，
+# 避免同一命令存在两份、旧的那份先被 PATH 命中。
+install: build
+	install -m 0755 bin/$(BIN) "$(BIN_DIR)/$(BIN)"
+	@"$(BIN_DIR)/$(BIN)" --version
 
 release:
 	rm -rf dist && mkdir -p dist
