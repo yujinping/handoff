@@ -21,6 +21,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/yujinping/handoff/internal/backend"
 	"github.com/yujinping/handoff/internal/buildinfo"
 	"github.com/yujinping/handoff/internal/clientsync"
 	"github.com/yujinping/handoff/internal/config"
@@ -37,7 +38,7 @@ const usage = `handoff —— 按远程 git 仓库交接 AI 会话现场
 
 用法:
   handoff init                         创建数据库
-  handoff mcp                          本地 stdio MCP 服务（给 AI 客户端）
+  handoff mcp                          按配置模式启动 MCP（给 AI 客户端）
   handoff serve [--addr 127.0.0.1:8787] 远程 HTTP 服务（MCP + REST）
   handoff save --repo R [选项] < handoff.json   保存交接
   handoff list --repo R [--limit N] [--json]    列出待接手
@@ -131,13 +132,6 @@ func (c *common) register(fs *flag.FlagSet) {
 	fs.StringVar(&c.mode, "mode", config.Mode(), "生效模式：local 或 remote")
 }
 
-type backend interface {
-	Save(context.Context, service.SaveInput) (*store.Handoff, error)
-	List(context.Context, string, int) ([]store.Summary, error)
-	Load(context.Context, string, string) (*store.Handoff, error)
-	Ack(context.Context, string, string, string) (*store.Handoff, error)
-}
-
 // checkConfig 在动手之前校验配置文件：写错一个键比静默忽略更安全。
 func checkConfig() error {
 	path := config.Path()
@@ -149,7 +143,7 @@ func checkConfig() error {
 
 // openBackend 根据是否设置 --server 选择本地直连或远程 REST。
 // 配置声明 remote 却没有地址时直接报错，不退到本地库。
-func openBackend(c common) (backend, func(), error) {
+func openBackend(c common) (backend.Backend, func(), error) {
 	mode := c.mode
 	if mode == "" {
 		mode = config.Mode()
@@ -205,13 +199,13 @@ func cmdMCP(args []string) int {
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
-	st, err := store.Open(c.db)
+	b, closeFn, err := openBackend(c)
 	if err != nil {
 		return fail("%v", err)
 	}
-	defer st.Close()
+	defer closeFn()
 
-	srv := mcpserver.New(service.New(st))
+	srv := mcpserver.New(b)
 	if err := srv.Run(context.Background(), &mcp.StdioTransport{}); err != nil {
 		return fail("MCP 服务退出: %v", err)
 	}

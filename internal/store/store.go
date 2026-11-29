@@ -11,6 +11,8 @@ import (
 	"time"
 
 	_ "modernc.org/sqlite" // 纯 Go SQLite 驱动，注册名 "sqlite"
+
+	"github.com/yujinping/handoff/internal/model"
 )
 
 var (
@@ -20,46 +22,18 @@ var (
 	ErrConflict = errors.New("conflict")
 )
 
-// Project 是一个远程 git 仓库的本地记录。
-type Project struct {
-	ID          int64
-	RemoteKey   string
-	DisplayName string
-	CreatedAt   time.Time
-}
-
-// Handoff 是一条不可变的交接快照。
-type Handoff struct {
-	// RepoKey 是归一化后的项目键，仅用于展示，不落库。
-	RepoKey       string
-	ProjectID     int64
-	Workstream    string
-	Revision      int
-	Goal          string
-	State         string
-	NextSteps     []string
-	Files         []string
-	Decisions     []string
-	OpenQuestions []string
-	Client        string
-	SessionID     string
-	CreatedAt     time.Time
-	AckedAt       *time.Time
-	AckedBy       string
-}
-
-// Summary 是列表视图，不携带完整正文。
-type Summary struct {
-	// RepoKey 是归一化后的项目键，仅用于展示，不落库。
-	RepoKey    string
-	Workstream string
-	Revision   int
-	Goal       string
-	State      string
-	Client     string
-	SessionID  string
-	CreatedAt  time.Time
-}
+// 领域类型定义在 internal/model。这里用别名保持既有调用点不变，
+// 同时让 service、httpapi、mcpserver 可以只依赖 model 而不依赖 SQLite。
+type (
+	// Project 是一个远程 git 仓库的本地记录。
+	Project = model.Project
+	// Handoff 是一条不可变的交接快照。
+	Handoff = model.Handoff
+	// Summary 是列表视图，不携带完整正文。
+	Summary = model.Summary
+	// Stats 是本机数据库的规模概览，供 doctor 与排障使用。
+	Stats = model.Stats
+)
 
 // Token 是远程访问凭证的元数据，不包含明文。
 type Token struct {

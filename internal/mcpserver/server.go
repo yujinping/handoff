@@ -8,6 +8,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/yujinping/handoff/internal/backend"
 	"github.com/yujinping/handoff/internal/buildinfo"
 	"github.com/yujinping/handoff/internal/repo"
 	"github.com/yujinping/handoff/internal/service"
@@ -15,7 +16,7 @@ import (
 )
 
 // New 构造带四个 handoff 工具的 MCP server。
-func New(svc *service.Service) *mcp.Server {
+func New(b backend.Backend) *mcp.Server {
 	s := mcp.NewServer(&mcp.Implementation{
 		Name:    "handoff",
 		Version: buildinfo.Version,
@@ -25,25 +26,25 @@ func New(svc *service.Service) *mcp.Server {
 		Name: "handoff_save",
 		Description: "保存当前会话的交接现场，供另一个 AI 会话或另一台设备接手。" +
 			"再次保存会追加新的 revision，不会覆盖历史。repo 传项目的 origin 远程地址。",
-	}, handleSave(svc))
+	}, handleSave(b))
 
 	mcp.AddTool(s, &mcp.Tool{
 		Name: "handoff_list",
 		Description: "列出某个项目下所有待接手的交接。每个工作流只显示最新一条，" +
 			"已确认的不会出现。开始接手前先调用它。",
-	}, handleList(svc))
+	}, handleList(b))
 
 	mcp.AddTool(s, &mcp.Tool{
 		Name: "handoff_load",
 		Description: "读取最新交接的完整内容。不传 workstream 时返回该项目最新未确认的一条；" +
 			"没有可接手的交接时返回 found=false。",
-	}, handleLoad(svc))
+	}, handleLoad(b))
 
 	mcp.AddTool(s, &mcp.Tool{
 		Name: "handoff_ack",
 		Description: "确认已接手某条交接，避免重复交接。不传 workstream 时确认最新未确认的一条。" +
 			"如果已被其他会话确认，会返回冲突错误。",
-	}, handleAck(svc))
+	}, handleAck(b))
 
 	return s
 }
@@ -61,9 +62,9 @@ type saveArgs struct {
 	SessionID     string   `json:"session_id,omitempty" jsonschema:"当前会话 id，可选"`
 }
 
-func handleSave(svc *service.Service) mcp.ToolHandlerFor[saveArgs, any] {
+func handleSave(b backend.Backend) mcp.ToolHandlerFor[saveArgs, any] {
 	return func(ctx context.Context, _ *mcp.CallToolRequest, in saveArgs) (*mcp.CallToolResult, any, error) {
-		h, err := svc.Save(ctx, wire.SaveRequest{
+		h, err := b.Save(ctx, wire.SaveRequest{
 			Repo:          in.Repo,
 			Workstream:    in.Workstream,
 			Client:        in.Client,
@@ -87,9 +88,9 @@ type listArgs struct {
 	Limit int    `json:"limit,omitempty" jsonschema:"最多返回几条，默认 20，上限 100"`
 }
 
-func handleList(svc *service.Service) mcp.ToolHandlerFor[listArgs, any] {
+func handleList(b backend.Backend) mcp.ToolHandlerFor[listArgs, any] {
 	return func(ctx context.Context, _ *mcp.CallToolRequest, in listArgs) (*mcp.CallToolResult, any, error) {
-		items, err := svc.List(ctx, in.Repo, in.Limit)
+		items, err := b.List(ctx, in.Repo, in.Limit)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -106,9 +107,9 @@ type loadArgs struct {
 	Workstream string `json:"workstream,omitempty" jsonschema:"工作流名称，不传则取最新未确认的一条"`
 }
 
-func handleLoad(svc *service.Service) mcp.ToolHandlerFor[loadArgs, any] {
+func handleLoad(b backend.Backend) mcp.ToolHandlerFor[loadArgs, any] {
 	return func(ctx context.Context, _ *mcp.CallToolRequest, in loadArgs) (*mcp.CallToolResult, any, error) {
-		h, err := svc.Load(ctx, in.Repo, in.Workstream)
+		h, err := b.Load(ctx, in.Repo, in.Workstream)
 		if err != nil {
 			var nf *service.NotFoundError
 			if errors.As(err, &nf) {
@@ -128,9 +129,9 @@ type ackArgs struct {
 	By         string `json:"by,omitempty" jsonschema:"接手方名称，便于追溯"`
 }
 
-func handleAck(svc *service.Service) mcp.ToolHandlerFor[ackArgs, any] {
+func handleAck(b backend.Backend) mcp.ToolHandlerFor[ackArgs, any] {
 	return func(ctx context.Context, _ *mcp.CallToolRequest, in ackArgs) (*mcp.CallToolResult, any, error) {
-		h, err := svc.Ack(ctx, in.Repo, in.Workstream, in.By)
+		h, err := b.Ack(ctx, in.Repo, in.Workstream, in.By)
 		if err != nil {
 			return nil, nil, err
 		}

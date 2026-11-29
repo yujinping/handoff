@@ -32,7 +32,7 @@ curl -fsSL https://raw.githubusercontent.com/yujinping/handoff/main/scripts/inst
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/yujinping/handoff/main/scripts/install.sh \
-  | sh -s -- --version v0.2.7 --dir /usr/local/bin
+  | sh -s -- --version v0.2.8 --dir /usr/local/bin
 ```
 
 支持 Linux/macOS 的 amd64、arm64。Windows 用 PowerShell，自动识别架构、校验 SHA256 并加入用户 PATH：
@@ -44,14 +44,14 @@ irm https://raw.githubusercontent.com/yujinping/handoff/main/scripts/install.ps1
 默认装到 `%LOCALAPPDATA%\Programs\handoff`。指定版本或目录时，管道方式用环境变量：
 
 ```powershell
-$env:HANDOFF_VERSION='v0.2.7'; $env:HANDOFF_INSTALL_DIR='C:\tools'
+$env:HANDOFF_VERSION='v0.2.8'; $env:HANDOFF_INSTALL_DIR='C:\tools'
 irm https://raw.githubusercontent.com/yujinping/handoff/main/scripts/install.ps1 | iex
 ```
 
 仅支持 Windows x64；Windows on ARM 不提供构建，脚本会直接报错。下载脚本后也可直接传参：
 
 ```powershell
-.\install.ps1 -Version v0.2.7 -Dir C:\tools -NoPath
+.\install.ps1 -Version v0.2.8 -Dir C:\tools -NoPath
 ```
 
 其他方式：
@@ -146,6 +146,8 @@ handoff doctor --json   # 给脚本
 它只读：不建库、不改配置、不联网。发现 warn 级问题时退出码为 1，例如：客户端走远程而终端没设 `HANDOFF_SERVER`、配置文件说 `local` 但环境变量把它盖成了 `remote`、或者本地库还压着没搬走的待接手。
 
 ## 接入 AI 客户端（MCP）
+
+`handoff mcp` 跟随配置模式：`mode = "local"` 时直接打开本机库，`mode = "remote"` 时把四个工具转给远程服务（需要 server 与 token）。同一份客户端配置在两种部署下都能用，不用改启动命令。
 
 Claude Code：
 

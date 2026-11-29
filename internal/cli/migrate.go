@@ -7,6 +7,7 @@ import (
 	"os"
 	"sort"
 
+	"github.com/yujinping/handoff/internal/backend"
 	"github.com/yujinping/handoff/internal/config"
 	"github.com/yujinping/handoff/internal/httpapi"
 	"github.com/yujinping/handoff/internal/service"
@@ -15,7 +16,7 @@ import (
 
 // migrateSide 是一个可读可写的源，外加它认识的仓库列表。
 type migrateSide struct {
-	b        backend
+	b        backend.Backend
 	projects func(context.Context) ([]string, error)
 	close    func()
 }
