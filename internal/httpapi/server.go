@@ -48,8 +48,16 @@ func (s *Server) Handler() http.Handler {
 	// 的请求当成 DNS rebinding 攻击拒掉（403 invalid Host header）。远程形态本来
 	// 就监听 127.0.0.1、由反代带着公网域名转发进来，开着这条会把正常请求全挡掉；
 	// 这里由 requireAuth 的 Bearer 校验与反代的路径白名单负责鉴权。
+	//
+	// Stateless：默认模式下会话状态只在本进程内存里，服务一重启（发版、崩溃重启）
+	// 所有客户端的 Mcp-Session-Id 立刻作废，客户端那边表现为「session not found」，
+	// 且大多数客户端不会自动重新 initialize，必须重启客户端才恢复。
+	// handoff 的全部工具都是无状态的一次性读写，不需要服务端主动向客户端发请求，
+	// 因此改用无状态会话：服务端不校验也不下发 Mcp-Session-Id，每次请求用一个临时会话。
+	// 代价是服务端不能发起 server->client 请求（elicitation/sampling/roots），当前用不到。
 	mcpHandler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return s.mcp }, &mcp.StreamableHTTPOptions{
 		DisableLocalhostProtection: true,
+		Stateless:                  true,
 	})
 	mux.Handle("/mcp", s.requireAuth(mcpHandler))
 
