@@ -44,6 +44,11 @@ ssh root@example.com 'install -m 0755 /tmp/handoff-new /usr/local/bin/handoff \
   && rm -f /tmp/handoff-new && systemctl restart handoff.service'
 ```
 
+发版重启不会打断在线客户端：`/mcp` 走无状态会话（`StreamableHTTPOptions.Stateless`），
+服务端不校验也不下发 `Mcp-Session-Id`，客户端手里那条旧 id 会被忽略而不是报
+`session not found`。代价是服务端不能发起 elicitation/sampling/roots 这类反向请求，
+handoff 的工具都是无状态读写，用不到。
+
 ## systemd 单元
 
 ```ini
