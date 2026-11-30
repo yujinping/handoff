@@ -30,7 +30,36 @@ git remote get-url origin
 ```
 
 - 有输出：继续。
-- 没有 origin：停下来告诉用户「handoff 按远程仓库归属，请先给这个仓库加 origin」。不要用本地路径代替。
+- 没有 origin：先看用户有没有指明目标项目——指了就走下一节，没指才停下来告诉用户
+  「handoff 按远程仓库归属，请先给这个仓库加 origin」。不要用本地路径代替。
+
+### 当前工作区不是 git 仓库时
+
+交接的归属是**用户点名的那个项目**，不是你现在所在的目录。当前目录不在 git 仓库里（或仓库没有 origin）
+而用户在本次对话里指明了要交接/接手到哪个项目时，**不要用当前目录、也不要放弃**：去目标仓库里取 git。
+
+先确定目标仓库在本机的哪个路径——用户给了路径（如 `~/workspace/acme/widgets`、`@"..."` 引用）就直接用；
+只说了项目名就在常见工作区根下找带 `.git` 的那一层，找到唯一一个再确认，有多个候选就问用户。
+
+```bash
+git -C <目标仓库根> rev-parse --show-toplevel   # 校验它真是仓库根，并拿到绝对路径
+git -C <目标仓库根> remote get-url origin       # 这才是本次交接的 repo
+git -C <目标仓库根> rev-parse --abbrev-ref HEAD # 分支（降级模式表头要用）
+```
+
+之后**整条流程都以 `<目标仓库根>` 为基准**，与当前 cwd 无关：
+
+- `repo` 用目标仓库的 origin，不用当前目录的。
+- `files` 写相对 `<目标仓库根>` 的路径。
+- 降级模式下的 `.local/handoff/` 目录和 `git check-ignore` 全部加 `-C <目标仓库根>`；
+  不要写在当前工作区里，下一个会话在目标仓库里永远找不到。
+- 开始写/接之前，向用户回报一句「按 <host/owner/repo> 交接」，让归属可见。
+
+两种情况别硬凑：
+
+- 用户只给了远程 URL、本机确实没有这个仓库的检出：直接用那个 URL 当 `repo`（归一化交给 handoff 做），
+  **不要**根据 cwd 编一个本地路径；这种时候也用不了降级模式，要说明并让用户先检出仓库。
+- 目标目录不是 git 仓库、也没有 origin：按上一节停下来问，别退回到当前目录。
 
 ## 能力探测（按顺序，别跳）
 
@@ -70,6 +99,9 @@ CLI 等价写法：
 handoff save --client codex --goal "..." --state "..." \
   --next "..." --file path/to/file --decision "..."
 ```
+
+`--repo` 不传时会从**当前目录**的 git 推断。cwd 不是目标仓库（见「第一步」）时必须显式带上
+`--repo "<目标仓库的 origin>"`，否则会推断失败或挂到错的仓库上；`list` / `load` / `ack` 同理。
 
 规则：
 
@@ -114,7 +146,8 @@ handoff save --client codex --goal "..." --state "..." \
 <repo>/.local/handoff/YYYY-MM-DD-HHmm-<slug>.md
 ```
 
-- `<repo>` 用 `git rev-parse --show-toplevel` 确定；文件必须落在仓库根下，不是当前子目录。
+- `<repo>` 用 `git rev-parse --show-toplevel` 确定；当前目录不在仓库里而用户点名了目标项目时，
+  用 `git -C <目标仓库根> rev-parse --show-toplevel`（见「第一步：确认项目」）。文件必须落在仓库根下，不是当前子目录。
 - `YYYY-MM-DD-HHmm`：保存时刻的**本地时区**，24 小时制，到分钟。例：`2026-11-27-2015`。
 - `<slug>`：4–8 个英文小写单词，连字符分隔，说清主题，不要用 `handoff`、`session`、`latest` 这类空词。例：`migrate-build-to-go`、`fix-login-retry-loop`。
 - 只允许小写字母、数字、连字符；不要中文、空格、下划线、大写。
@@ -124,9 +157,11 @@ handoff save --client codex --goal "..." --state "..." \
 ### 写之前检查
 
 ```bash
-root=$(git rev-parse --show-toplevel) || { echo "不在 git 仓库里"; exit 1; }
-git check-ignore -q "$root/.local" || echo "警告：.local 未被忽略"
+root=$(git -C "${TARGET_ROOT:-.}" rev-parse --show-toplevel) || { echo "不在 git 仓库里"; exit 1; }
+git -C "$root" check-ignore -q "$root/.local" || echo "警告：.local 未被忽略"
 ```
+
+`TARGET_ROOT` 是「第一步」里定下的目标仓库根；cwd 就是目标仓库时可以省略。
 
 `.local/` 未被 git 忽略时**停下来告诉用户**把 `/.local/` 加进 `.gitignore`，不要擅自提交交接文件。
 
@@ -156,7 +191,7 @@ git check-ignore -q "$root/.local" || echo "警告：.local 未被忽略"
 ### 接手本地文件
 
 ```bash
-ls -1 .local/handoff/*.md 2>/dev/null | sort -r
+ls -1 "${TARGET_ROOT:-.}/.local/handoff/"*.md 2>/dev/null | sort -r
 ```
 
 - 没有文件：告诉用户「这个仓库没有待接手的交接」，按仓库里受跟踪的文档开工，不要报错。
@@ -169,6 +204,8 @@ ls -1 .local/handoff/*.md 2>/dev/null | sort -r
 ## 硬规则
 
 - 不写密钥、token、密码、个人隐私、客户数据。
+- 归属看用户点名的目标仓库，不看当前 cwd：cwd 不是仓库、而目标项目是仓库时，用目标仓库的 git 干活，
+  不要拿 cwd 报错，也不要用 cwd 冒充归属。
 - 单字段 ≤ 16 KiB；数组 ≤ 64 项、每项 ≤ 4 KiB；整条 ≤ 64 KiB。超了就拆成多条交接，或只留结论。
 - 交接是给「下一个会话」看的，不是给用户看的汇报：不要礼貌用语，不要重复用户已经知道的事。
 - 远程模式（`HANDOFF_SERVER` / `--server`）下所有命令都走 REST，不要直连别人机器上的数据库文件。
