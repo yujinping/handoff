@@ -165,6 +165,66 @@ func TestListPendingOnlyLatestUnacked(t *testing.T) {
 	}
 }
 
+// 最新 revision 已确认时，被它取代的旧 revision 不能再被 load 出来：
+// 否则 load 会返回一份 list 里根本不存在的现场。
+func TestLatestHandoffSkipsSupersededUnacked(t *testing.T) {
+	s := openTest(t)
+	ctx := context.Background()
+	now := time.Now()
+	p, _ := s.EnsureProject(ctx, "github.com/a/b", "b", now)
+
+	for i := 0; i < 3; i++ {
+		if _, err := s.SaveHandoff(ctx, &Handoff{
+			ProjectID: p.ID, Workstream: "current@claude", Goal: "g", State: "s",
+			CreatedAt: now.Add(time.Duration(i) * time.Second),
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := s.AckHandoff(ctx, p.ID, "current@claude", "codex", now); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := s.LatestHandoff(ctx, p.ID, ""); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("load without workstream: want ErrNotFound, got %v", err)
+	}
+	if _, err := s.LatestHandoff(ctx, p.ID, "current@claude"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("load on acked workstream: want ErrNotFound, got %v", err)
+	}
+}
+
+// 同一工作线有未确认的新 revision 时，返回最新那条，而不是最早那条。
+func TestLatestHandoffPicksNewestUnackedRevision(t *testing.T) {
+	s := openTest(t)
+	ctx := context.Background()
+	now := time.Now()
+	p, _ := s.EnsureProject(ctx, "github.com/a/b", "b", now)
+
+	for i := 0; i < 2; i++ {
+		if _, err := s.SaveHandoff(ctx, &Handoff{
+			ProjectID: p.ID, Workstream: "current@claude", Goal: "g", State: "s",
+			CreatedAt: now.Add(time.Duration(i) * time.Second),
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	got, err := s.LatestHandoff(ctx, p.ID, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Revision != 2 {
+		t.Fatalf("load without workstream: revision = %d, want 2", got.Revision)
+	}
+	got, err = s.LatestHandoff(ctx, p.ID, "current@claude")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Revision != 2 {
+		t.Fatalf("load on workstream: revision = %d, want 2", got.Revision)
+	}
+}
+
 func TestAckIsCompareAndSwap(t *testing.T) {
 	s := openTest(t)
 	ctx := context.Background()

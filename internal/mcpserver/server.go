@@ -36,7 +36,8 @@ func New(b backend.Backend) *mcp.Server {
 
 	mcp.AddTool(s, &mcp.Tool{
 		Name: "handoff_load",
-		Description: "读取最新交接的完整内容。不传 workstream 时返回该项目最新未确认的一条；" +
+		Description: "读取待接手的交接完整内容。不传 workstream 时返回该项目最新未确认的一条；" +
+			"传了则返回该工作流最新的一条未确认的。已被更新的 revision 取代的旧记录不算待接手；" +
 			"没有可接手的交接时返回 found=false。",
 	}, handleLoad(b))
 

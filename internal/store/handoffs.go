@@ -81,19 +81,30 @@ func (s *Store) ListPending(ctx context.Context, projectID int64, limit int) ([]
 	return out, rows.Err()
 }
 
-// LatestHandoff 读取最新交接。
-// workstream 非空时返回该工作线的最后一条（无论是否已确认）；
+// 只认每条工作线的最后一次 revision：被更新 revision 取代的旧条目即使没确认过，
+// 也不算待接手（与 ListPending 口径一致，否则 load 会给出一个 list 里看不到的旧现场）。
+const latestRevisionOfWorkstream = `
+	revision = (
+		SELECT MAX(x.revision) FROM handoffs x
+		WHERE x.project_id = handoffs.project_id AND x.workstream = handoffs.workstream
+	)`
+
+// LatestHandoff 读取最新待接手交接。
+// workstream 非空时返回该工作线最新的一条未确认交接；
 // 为空时返回整个项目最新的未确认交接。
+// 两种情况都只看每条工作线的最后一次 revision：最新 revision 已确认，则该工作线没有待接手。
 func (s *Store) LatestHandoff(ctx context.Context, projectID int64, workstream string) (*Handoff, error) {
 	var row *sql.Row
 	if workstream != "" {
 		row = s.db.QueryRowContext(ctx, selectHandoff+`
 			WHERE project_id = ? AND workstream = ?
-			ORDER BY revision DESC LIMIT 1`, projectID, workstream)
+			  AND acked_at IS NULL AND `+latestRevisionOfWorkstream+`
+			LIMIT 1`, projectID, workstream)
 	} else {
 		row = s.db.QueryRowContext(ctx, selectHandoff+`
-			WHERE project_id = ? AND acked_at IS NULL
-			ORDER BY created_at DESC, revision DESC LIMIT 1`, projectID)
+			WHERE project_id = ?
+			  AND acked_at IS NULL AND `+latestRevisionOfWorkstream+`
+			ORDER BY created_at DESC, workstream ASC LIMIT 1`, projectID)
 	}
 	h, err := scanHandoff(row)
 	if errors.Is(err, sql.ErrNoRows) {

@@ -186,7 +186,9 @@ func (s *Service) List(ctx context.Context, rawRepo string, limit int) ([]store.
 	return out, nil
 }
 
-// Load 读取最新交接。workstream 为空时返回项目内最新未确认的一条。
+// Load 读取待接手的交接。
+// workstream 为空时返回项目内最新未确认的一条；非空时返回该工作线最新的一条未确认的。
+// 两种形态都只看每条工作线的最后一次 revision，已被取代的旧记录不算待接手。
 func (s *Service) Load(ctx context.Context, rawRepo, workstream string) (*store.Handoff, error) {
 	project, err := s.project(ctx, rawRepo)
 	if err != nil {

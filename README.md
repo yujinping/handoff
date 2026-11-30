@@ -73,7 +73,7 @@ handoff save --client codex \
   --state "已迁完 build 和 test" \
   --next "迁 release" --file scripts/build.sh
 handoff list                 # 看当前仓库待接手的交接
-handoff load                 # 读取最新一条
+handoff load                 # 读取待接手的一条
 handoff ack --by claude      # 接手方确认
 ```
 

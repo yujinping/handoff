@@ -42,7 +42,7 @@ const usage = `handoff —— 按远程 git 仓库交接 AI 会话现场
   handoff serve [--addr 127.0.0.1:8787] 远程 HTTP 服务（MCP + REST）
   handoff save --repo R [选项] < handoff.json   保存交接
   handoff list --repo R [--limit N] [--json]    列出待接手
-  handoff load --repo R [--workstream W]        读取最新交接
+  handoff load --repo R [--workstream W]        读取待接手的交接
   handoff ack  --repo R [--workstream W]        确认已接手
   handoff doctor [--repo R] [--json]            体检：数据源、客户端、待接手
   handoff config [show|init|path] [--json]      查看或初始化唯一配置文件

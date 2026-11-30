@@ -167,7 +167,7 @@ stdio 与 HTTP 暴露完全相同的四个工具。参数与返回均为 JSON ob
 |---|---|---|---|
 | `handoff_save` | `repo`(必填), `goal`, `state`, `next_steps[]`, `files[]`, `decisions[]`, `open_questions[]`, `workstream?`, `client?`, `session_id?` | 新 handoff 全文 | 追加一条 revision |
 | `handoff_list` | `repo`(必填), `limit?`（默认 20，上限 100） | pending 摘要数组 | 列出待接手的现场 |
-| `handoff_load` | `repo`(必填), `workstream?` | `{found, handoff}` | 有 workstream 取该线最新；否则取最新 pending |
+| `handoff_load` | `repo`(必填), `workstream?` | `{found, handoff}` | 有 workstream 取该线最新未确认的；否则取最新 pending；被更新 revision 取代的旧记录不算 |
 | `handoff_ack` | `repo`(必填), `workstream?`, `by?` | 被确认的 handoff | 原子确认最新 pending；已被确认返回冲突 |
 
 省略 `workstream` 时：save 用 `current@<client>`；list 列所有线；load/ack 选全局最新 pending。
