@@ -195,6 +195,9 @@ WorkBuddy（`~/.workbuddy/mcp.json`，注意文件名不带点）：
 }
 ```
 
+技能是客户端本地的事，和远程/本地模式无关：客户端装好 `handoff` 二进制后跑一次
+`handoff skill install`，内置的 `/handoff` 技能就会出现在上面这些客户端的技能目录里。
+
 token 会以明文落在这些配置文件里：`chmod 600`，别提交到仓库。换 token 时不用逐处手改——
 把新明文写进 `~/.handoff/token`（`chmod 600`），跑一次 `handoff token sync`，
 上面这些文件里的 `Bearer hd_...` 就地替换；`handoff token sync --check` 只核对不改文件，

@@ -168,4 +168,5 @@ if (-not $NoPath) {
 Write-Host ''
 Write-Host 'Next steps:'
 Write-Host '  handoff init'
-Write-Host '  handoff mcp     # use it in your AI client MCP config'
+Write-Host '  handoff skill install   # install the /handoff skill for local AI clients'
+Write-Host '  handoff mcp             # use it in your AI client MCP config'

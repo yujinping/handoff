@@ -51,6 +51,7 @@ const usage = `handoff —— 按远程 git 仓库交接 AI 会话现场
   handoff token add --name N [--scope R]        创建远程 token
   handoff token list / revoke ID                管理 token
   handoff token sync [--file PATH] [--check]    把 token 写进各 MCP 客户端配置
+  handoff skill install [--dir D] [--check]     把内置 skill 装到本机 AI 客户端
   handoff version
 
 全局选项:
@@ -100,6 +101,8 @@ func Main(args []string) int {
 		return cmdMigrate(args[1:])
 	case "token":
 		return cmdToken(args[1:])
+	case "skill":
+		return cmdSkill(args[1:])
 	case "version", "--version", "-v":
 		fmt.Printf("handoff %s (commit %s, built %s)\n", buildinfo.Version, buildinfo.Commit, buildinfo.Date)
 		return 0

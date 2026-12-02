@@ -141,4 +141,4 @@ case ":${PATH}:" in
 	;;
 esac
 
-printf '\n下一步：\n  handoff init\n  handoff mcp        # 在 AI 客户端里配置\n'
+printf '\n下一步：\n  handoff init\n  handoff skill install   # 把 /handoff 技能装到本机 AI 客户端\n  handoff mcp             # 在 AI 客户端里配置\n'

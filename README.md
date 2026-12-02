@@ -180,15 +180,20 @@ Cursor / 其他 JSON 配置：
 
 ## 技能（/handoff）
 
-`skills/handoff/SKILL.md` 是技能的**唯一源**，要改行为就改它，不要改已安装的副本。
-
-发布到本机所有 AI 客户端（`~/.agents/skills` 是 → 本机 agents-skills 仓库 `skills/` 的软链）：
+`skills/handoff/SKILL.md` 是技能的**唯一源**，构建时打进二进制；安装与升级都只跑一条命令：
 
 ```bash
-cp skills/handoff/SKILL.md ~/.agents/skills/handoff/SKILL.md
+handoff skill install          # 装到本机所有已安装的 AI 客户端
+handoff skill install --check  # 只比对，有不一致时返回 1
+handoff skill install --dir ~/some/skills   # 只装到指定目录（可重复）
 ```
 
-然后到 agents-skills 仓库提交 `skills/handoff/SKILL.md` 与 README 的表格，副本才会同步到其他机器。
+自动探测 `~/.agents/skills`（DSH、Zed、WorkBuddy 通用，本机也是 agents-skills 仓库的软链）、
+`~/.claude/skills`、`~/.codex/skills`、`~/.workbuddy/skills`，以及设置了 `DSH_AGENTS_HOME`
+时的对应目录；只写本机确实存在的客户端。一个都没检测到时退到 `~/.agents/skills`。
+技能与 handoff 版本绑定，升级二进制后重跑一次即可，副本不要手改。
+新开的会话才能看到新技能；DSH 会热加载，其他客户端重启后生效。
+
 技能本身优先调 MCP 工具，其次 CLI，两者都没有才降级成仓库内 `.local/handoff/` 文件。
 
 ## 跨设备
