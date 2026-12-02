@@ -55,3 +55,37 @@ func TestSkillUnknownSubcommand(t *testing.T) {
 		t.Fatalf("缺子命令应返回 2，实际 %d", code)
 	}
 }
+
+// 本地副本版本更高时，安装不覆盖，--check 也不算不一致；--force 才覆盖。
+func TestSkillInstallKeepsNewerLocalVersion(t *testing.T) {
+	dir := t.TempDir()
+	dest := filepath.Join(dir, "handoff", "SKILL.md")
+	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	newer := "---\nname: handoff\nversion: 99.0.0\n---\n\n本地手工升级版\n"
+	if err := os.WriteFile(dest, []byte(newer), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if code := cmdSkillInstall([]string{"--dir", dir}); code != 0 {
+		t.Fatalf("安装应成功（跳过），退出码 %d", code)
+	}
+	if code := cmdSkillInstall([]string{"--dir", dir, "--check"}); code != 0 {
+		t.Fatalf("本地版本更高时 --check 应返回 0，实际 %d", code)
+	}
+	if got, err := os.ReadFile(dest); err != nil || string(got) != newer {
+		t.Fatalf("本地新版被覆盖：%q %v", got, err)
+	}
+
+	if code := cmdSkillInstall([]string{"--dir", dir, "--force"}); code != 0 {
+		t.Fatalf("--force 应成功，退出码 %d", code)
+	}
+	want, err := skills.Files.ReadFile("handoff/SKILL.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(dest); err != nil || string(got) != string(want) {
+		t.Fatalf("--force 后应为内置内容，实际 %q %v", got, err)
+	}
+}

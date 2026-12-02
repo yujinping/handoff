@@ -25,7 +25,7 @@ func readFile(t *testing.T, p string) string {
 // 目标里没有技能时新装，权限固定 0644。
 func TestInstallFresh(t *testing.T) {
 	root := t.TempDir()
-	results, err := Install(testSkills("v1"), "handoff", []Target{{Name: "agents", Path: root}}, false)
+	results, err := Install(testSkills("v1"), "handoff", []Target{{Name: "agents", Path: root}}, Options{})
 	if err != nil {
 		t.Fatalf("Install: %v", err)
 	}
@@ -49,10 +49,10 @@ func TestInstallFresh(t *testing.T) {
 func TestInstallUnchanged(t *testing.T) {
 	root := t.TempDir()
 	targets := []Target{{Name: "agents", Path: root}}
-	if _, err := Install(testSkills("v1"), "handoff", targets, false); err != nil {
+	if _, err := Install(testSkills("v1"), "handoff", targets, Options{}); err != nil {
 		t.Fatal(err)
 	}
-	results, err := Install(testSkills("v1"), "handoff", targets, false)
+	results, err := Install(testSkills("v1"), "handoff", targets, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,10 +65,10 @@ func TestInstallUnchanged(t *testing.T) {
 func TestInstallUpdates(t *testing.T) {
 	root := t.TempDir()
 	targets := []Target{{Name: "agents", Path: root}}
-	if _, err := Install(testSkills("v1"), "handoff", targets, false); err != nil {
+	if _, err := Install(testSkills("v1"), "handoff", targets, Options{}); err != nil {
 		t.Fatal(err)
 	}
-	results, err := Install(testSkills("v2"), "handoff", targets, false)
+	results, err := Install(testSkills("v2"), "handoff", targets, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,7 +91,7 @@ func TestInstallKeepsSiblingFiles(t *testing.T) {
 	if err := os.WriteFile(extra, []byte("keep"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Install(testSkills("v1"), "handoff", []Target{{Name: "agents", Path: root}}, false); err != nil {
+	if _, err := Install(testSkills("v1"), "handoff", []Target{{Name: "agents", Path: root}}, Options{}); err != nil {
 		t.Fatal(err)
 	}
 	if got := readFile(t, extra); got != "keep" {
@@ -115,7 +115,7 @@ func TestInstallFollowsSymlink(t *testing.T) {
 	if err := os.Symlink(real, link); err != nil {
 		t.Skipf("本机不支持软链: %v", err)
 	}
-	results, err := Install(testSkills("v2"), "handoff", []Target{{Name: "agents", Path: root}}, false)
+	results, err := Install(testSkills("v2"), "handoff", []Target{{Name: "agents", Path: root}}, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,7 +135,7 @@ func TestInstallCheck(t *testing.T) {
 	root := t.TempDir()
 	targets := []Target{{Name: "agents", Path: root}}
 
-	results, err := Install(testSkills("v1"), "handoff", targets, true)
+	results, err := Install(testSkills("v1"), "handoff", targets, Options{Check: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -146,17 +146,17 @@ func TestInstallCheck(t *testing.T) {
 		t.Fatalf("check 不应写文件：%v", err)
 	}
 
-	if _, err := Install(testSkills("v1"), "handoff", targets, false); err != nil {
+	if _, err := Install(testSkills("v1"), "handoff", targets, Options{}); err != nil {
 		t.Fatal(err)
 	}
-	results, err = Install(testSkills("v1"), "handoff", targets, true)
+	results, err = Install(testSkills("v1"), "handoff", targets, Options{Check: true})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if results[0].State != CheckOK {
 		t.Fatalf("应一致，实际 %s", results[0].State)
 	}
-	results, err = Install(testSkills("v2"), "handoff", targets, true)
+	results, err = Install(testSkills("v2"), "handoff", targets, Options{Check: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -172,7 +172,7 @@ func TestInstallCheck(t *testing.T) {
 func TestInstallRejectsBadSkillName(t *testing.T) {
 	root := t.TempDir()
 	for _, name := range []string{"", ".", "..", "a/b", `a\b`} {
-		if _, err := Install(testSkills("v1"), name, []Target{{Name: "agents", Path: root}}, false); err == nil {
+		if _, err := Install(testSkills("v1"), name, []Target{{Name: "agents", Path: root}}, Options{}); err == nil {
 			t.Fatalf("技能名 %q 应被拒绝", name)
 		}
 	}
@@ -182,7 +182,7 @@ func TestInstallRejectsBadSkillName(t *testing.T) {
 func TestInstallRequiresSkillFile(t *testing.T) {
 	root := t.TempDir()
 	src := fstest.MapFS{"handoff/other.md": {Data: []byte("x")}}
-	if _, err := Install(src, "handoff", []Target{{Name: "agents", Path: root}}, false); err == nil {
+	if _, err := Install(src, "handoff", []Target{{Name: "agents", Path: root}}, Options{}); err == nil {
 		t.Fatal("缺少 SKILL.md 时应报错")
 	}
 }
@@ -230,5 +230,148 @@ func TestKnownDSHHome(t *testing.T) {
 	t.Setenv("DSH_AGENTS_HOME", filepath.Join(home, ".agents"))
 	if got := Known(); len(got) != 1 {
 		t.Fatalf("与 ~/.agents 重复时应去重，实际 %+v", got)
+	}
+}
+
+// versioned 造一份带版本号的技能入口文件。
+func versioned(version, body string) string {
+	return "---\nname: handoff\nversion: " + version + "\n---\n\n" + body
+}
+
+// 版本号从 frontmatter 读，支持引号、metadata 嵌套和 CRLF。
+func TestVersion(t *testing.T) {
+	cases := []struct {
+		name string
+		data string
+		want string
+	}{
+		{"顶层", "---\nname: handoff\nversion: 0.2.9\n---\n", "0.2.9"},
+		{"引号", "---\nversion: \"0.10.0\"\n---\n", "0.10.0"},
+		{"metadata 嵌套", "---\nmetadata:\n  version: 0.3.0\n  author: x\n---\n", "0.3.0"},
+		{"metadata 后回到顶层", "---\nmetadata:\n  author: x\nversion: 1.0.0\n---\n", "1.0.0"},
+		{"没有版本号", "---\nname: handoff\n---\n", ""},
+		{"没有 frontmatter", "# 正文\nversion: 1.2.3\n", ""},
+		{"正文里的 version 不算", "---\nname: handoff\n---\nversion: 9.9.9\n", ""},
+		{"CRLF", "---\r\nname: handoff\r\nversion: 0.2.9\r\n---\r\n", "0.2.9"},
+	}
+	for _, c := range cases {
+		if got := Version([]byte(c.data)); got != c.want {
+			t.Errorf("%s: Version = %q，想要 %q", c.name, got, c.want)
+		}
+	}
+}
+
+// 版本比较按点分数字，前缀 v 和预发布后缀不影响大小。
+func TestCompareVersions(t *testing.T) {
+	cases := []struct {
+		a, b string
+		want int
+	}{
+		{"0.2.8", "0.2.9", -1},
+		{"0.2.9", "0.2.9", 0},
+		{"v0.10.0", "0.9.9", 1},
+		{"1.0", "1.0.0", 0},
+		{"1.0.0-beta", "1.0.0", 0},
+		{"0.2.10", "0.2.9", 1},
+	}
+	for _, c := range cases {
+		if got := compareVersions(c.a, c.b); got != c.want {
+			t.Errorf("compareVersions(%q, %q) = %d，想要 %d", c.a, c.b, got, c.want)
+		}
+	}
+}
+
+// 本地副本版本更高时跳过，不把手工升级过的技能降级。
+func TestInstallSkipsLocalNewer(t *testing.T) {
+	root := t.TempDir()
+	targets := []Target{{Name: "agents", Path: root}}
+	if _, err := Install(testSkills(versioned("0.3.0", "本地新版")), "handoff", targets, Options{}); err != nil {
+		t.Fatal(err)
+	}
+	results, err := Install(testSkills(versioned("0.2.9", "内置旧版")), "handoff", targets, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if results[0].State != LocalNewer {
+		t.Fatalf("应跳过，实际 %s", results[0].State)
+	}
+	if got := readFile(t, filepath.Join(root, "handoff", SkillFile)); got != versioned("0.3.0", "本地新版") {
+		t.Fatalf("本地新版被覆盖：%q", got)
+	}
+}
+
+// --force 时即使本地版本更高也覆盖。
+func TestInstallForceOverridesLocalNewer(t *testing.T) {
+	root := t.TempDir()
+	targets := []Target{{Name: "agents", Path: root}}
+	if _, err := Install(testSkills(versioned("0.3.0", "本地新版")), "handoff", targets, Options{}); err != nil {
+		t.Fatal(err)
+	}
+	results, err := Install(testSkills(versioned("0.2.9", "内置旧版")), "handoff", targets, Options{Force: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if results[0].State != Updated {
+		t.Fatalf("强制安装应更新，实际 %s", results[0].State)
+	}
+	if got := readFile(t, filepath.Join(root, "handoff", SkillFile)); got != versioned("0.2.9", "内置旧版") {
+		t.Fatalf("强制安装后内容不对：%q", got)
+	}
+}
+
+// 本地版本更低时照常升级。
+func TestInstallUpgradesOlderVersion(t *testing.T) {
+	root := t.TempDir()
+	targets := []Target{{Name: "agents", Path: root}}
+	if _, err := Install(testSkills(versioned("0.2.8", "旧")), "handoff", targets, Options{}); err != nil {
+		t.Fatal(err)
+	}
+	results, err := Install(testSkills(versioned("0.2.9", "新")), "handoff", targets, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if results[0].State != Updated {
+		t.Fatalf("应升级，实际 %s", results[0].State)
+	}
+	if got := readFile(t, filepath.Join(root, "handoff", SkillFile)); got != versioned("0.2.9", "新") {
+		t.Fatalf("内容没升级：%q", got)
+	}
+}
+
+// 还没版本号的老副本按更旧处理，照常升级并补上版本号。
+func TestInstallLegacyCopyWithoutVersion(t *testing.T) {
+	root := t.TempDir()
+	targets := []Target{{Name: "agents", Path: root}}
+	if _, err := Install(testSkills("---\nname: handoff\n---\n\n老副本"), "handoff", targets, Options{}); err != nil {
+		t.Fatal(err)
+	}
+	results, err := Install(testSkills(versioned("0.2.9", "新")), "handoff", targets, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if results[0].State != Updated {
+		t.Fatalf("老副本应升级，实际 %s", results[0].State)
+	}
+	if got := Version([]byte(readFile(t, filepath.Join(root, "handoff", SkillFile)))); got != "0.2.9" {
+		t.Fatalf("升级后应带版本号，实际 %q", got)
+	}
+}
+
+// check 模式下本地版本更高算「无需处理」，不算不一致。
+func TestCheckLocalNewer(t *testing.T) {
+	root := t.TempDir()
+	targets := []Target{{Name: "agents", Path: root}}
+	if _, err := Install(testSkills(versioned("0.3.0", "本地新版")), "handoff", targets, Options{}); err != nil {
+		t.Fatal(err)
+	}
+	results, err := Install(testSkills(versioned("0.2.9", "内置")), "handoff", targets, Options{Check: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if results[0].State != LocalNewer || !results[0].State.OK() {
+		t.Fatalf("应报本地版本更高且 OK，实际 %s OK=%v", results[0].State, results[0].State.OK())
+	}
+	if got := readFile(t, filepath.Join(root, "handoff", SkillFile)); got != versioned("0.3.0", "本地新版") {
+		t.Fatalf("check 不应写文件：%q", got)
 	}
 }

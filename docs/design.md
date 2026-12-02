@@ -209,14 +209,14 @@ handoff ack  [--repo R] [--workstream W] [--by NAME]
 handoff token add --name N [--scope REPO]
 handoff token list
 handoff token revoke ID
-handoff skill install [--dir D] [--check]
+handoff skill install [--dir D] [--check] [--force]
 handoff version
 ```
 
 - `save` 从 stdin 读 JSON（字段同 MCP 入参），便于 skill 与脚本调用；输出保存后的 handoff JSON。
 - `--repo` 省略时自动执行 `git remote get-url origin` 并归一化，所以 skill 在仓库根目录可以直接跑 `handoff load`；不在仓库里则明确报错。
 - `list` 输出对齐的表格；`--json` 输出机器可读格式。
-- `skill install` 把二进制内置的 skill 写到本机客户端的技能目录：默认自动探测已装客户端，`--dir` 指定目标，`--check` 只比对不写；软链的 `SKILL.md` 写到真实文件上并保留软链。
+- `skill install` 把二进制内置的 skill 写到本机客户端的技能目录：默认自动探测已装客户端，`--dir` 指定目标，`--check` 只比对不写；软链的 `SKILL.md` 写到真实文件上并保留软链。`SKILL.md` 带 `version` 元数据，本地副本版本更高时跳过不覆盖（`--force` 强制）。
 - 远程模式：`--server URL` 或 `HANDOFF_SERVER`，`--token` 或 `HANDOFF_TOKEN`。设置后 save/list/load/ack 全部走 REST。
 - 退出码：0 成功，1 业务错误（无 pending、校验失败、冲突、网络/服务不可用），2 用法错误。
 

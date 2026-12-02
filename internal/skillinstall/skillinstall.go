@@ -36,6 +36,8 @@ const (
 	CheckOK
 	// CheckDiff 表示 check 模式下内容有差异。
 	CheckDiff
+	// LocalNewer 表示本地副本的版本比内置技能更新，已跳过不覆盖。
+	LocalNewer
 	// Failed 表示读写失败，原因在 Result.Err。
 	Failed
 )
@@ -54,6 +56,8 @@ func (s State) String() string {
 		return "一致"
 	case CheckDiff:
 		return "不一致"
+	case LocalNewer:
+		return "本地版本更高"
 	case Failed:
 		return "写入失败"
 	}
@@ -62,7 +66,7 @@ func (s State) String() string {
 
 // OK 表示这个结果不需要用户再做什么。
 func (s State) OK() bool {
-	return s == Installed || s == Updated || s == Unchanged || s == CheckOK
+	return s == Installed || s == Updated || s == Unchanged || s == CheckOK || s == LocalNewer
 }
 
 // Target 是一个 AI 客户端的技能根目录，技能写到 <Path>/<skill>/ 下。
@@ -117,9 +121,18 @@ func Known() []Target {
 	return out
 }
 
+// Options 控制一次安装的行为。
+type Options struct {
+	// Check 为 true 时只比对，不落盘。
+	Check bool
+	// Force 为 true 时忽略版本保护，强制覆盖本地副本。
+	Force bool
+}
+
 // Install 把 src 里 <skill>/ 目录下的文件写到每个目标的 <Path>/<skill>/。
-// check 为 true 时只比对，不落盘。
-func Install(src fs.FS, skill string, targets []Target, check bool) ([]Result, error) {
+// 本地副本 SKILL.md 的 version 比内置的新时跳过，避免把手工升级过的副本降级；
+// opts.Force 可强制覆盖。
+func Install(src fs.FS, skill string, targets []Target, opts Options) ([]Result, error) {
 	if err := validateSkill(skill); err != nil {
 		return nil, err
 	}
@@ -132,18 +145,19 @@ func Install(src fs.FS, skill string, targets []Target, check bool) ([]Result, e
 
 	results := make([]Result, 0, len(targets))
 	for _, t := range targets {
-		results = append(results, installOne(src, skill, t, check))
+		results = append(results, installOne(src, skill, t, opts))
 	}
 	return results, nil
 }
 
-func installOne(src fs.FS, skill string, t Target, check bool) Result {
-	res := Result{Target: t}
-	destRoot := filepath.Join(t.Path, skill)
+// skillFile 是一个待安装文件：相对技能目录的路径与内容。
+type skillFile struct {
+	rel  string
+	data []byte
+}
 
-	existed := isFile(filepath.Join(destRoot, SkillFile))
-	var changed, same int
-
+func readSkill(src fs.FS, skill string) ([]skillFile, error) {
+	var files []skillFile
 	err := fs.WalkDir(src, skill, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -155,56 +169,102 @@ func installOne(src fs.FS, skill string, t Target, check bool) Result {
 		if err != nil {
 			return err
 		}
-		dest := filepath.Join(destRoot, rel)
-
 		data, err := fs.ReadFile(src, p)
 		if err != nil {
 			return err
 		}
-		old, readErr := os.ReadFile(dest)
-		exists := readErr == nil
-		if readErr != nil && !errors.Is(readErr, fs.ErrNotExist) {
-			return readErr
-		}
-		if exists && bytes.Equal(old, data) {
-			same++
-			return nil
-		}
-		if check {
-			changed++
-			return nil
-		}
-		if err := writeAtomic(dest, data); err != nil {
-			return err
-		}
-		changed++
+		files = append(files, skillFile{rel: rel, data: data})
 		return nil
 	})
+	return files, err
+}
+
+func installOne(src fs.FS, skill string, t Target, opts Options) Result {
+	res := Result{Target: t}
+	destRoot := filepath.Join(t.Path, skill)
+
+	files, err := readSkill(src, skill)
 	if err != nil {
 		res.State = Failed
 		res.Err = err
 		return res
 	}
+	res.Files = len(files)
 
-	res.Files = changed + same
-	if !check {
-		switch {
-		case changed == 0:
+	var srcVersion string
+	for _, f := range files {
+		if f.rel == SkillFile {
+			srcVersion = Version(f.data)
+		}
+	}
+
+	destSkill := filepath.Join(destRoot, SkillFile)
+	existed := isFile(destSkill)
+	destVersion := ""
+	if existed {
+		if old, err := os.ReadFile(destSkill); err == nil {
+			destVersion = Version(old)
+		}
+	}
+
+	var changed int
+	for _, f := range files {
+		old, err := os.ReadFile(filepath.Join(destRoot, f.rel))
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			res.State = Failed
+			res.Err = err
+			return res
+		}
+		if err == nil && bytes.Equal(old, f.data) {
+			continue
+		}
+		changed++
+	}
+
+	if changed == 0 {
+		if opts.Check {
+			res.State = CheckOK
+		} else {
 			res.State = Unchanged
-		case existed:
-			res.State = Updated
-		default:
-			res.State = Installed
 		}
 		return res
 	}
-	switch {
-	case changed == 0:
-		res.State = CheckOK
-	case same == 0 && !existed:
-		res.State = NotFound
-	default:
-		res.State = CheckDiff
+
+	// 只有两边都有版本号才比较：没版本号的老副本按「更旧」处理，照常升级。
+	protected := existed && !opts.Force && srcVersion != "" && destVersion != "" &&
+		compareVersions(destVersion, srcVersion) > 0
+
+	if opts.Check {
+		switch {
+		case protected:
+			res.State = LocalNewer
+		case !existed:
+			res.State = NotFound
+		default:
+			res.State = CheckDiff
+		}
+		return res
+	}
+	if protected {
+		res.State = LocalNewer
+		return res
+	}
+
+	for _, f := range files {
+		dest := filepath.Join(destRoot, f.rel)
+		if old, err := os.ReadFile(dest); err == nil && bytes.Equal(old, f.data) {
+			continue
+		}
+		if err := writeAtomic(dest, f.data); err != nil {
+			res.State = Failed
+			res.Err = err
+			return res
+		}
+	}
+	if existed {
+		res.State = Updated
+	} else {
+		res.State = Installed
 	}
 	return res
 }
@@ -244,6 +304,98 @@ func writeAtomic(dest string, data []byte) error {
 		return fmt.Errorf("skillinstall: 替换文件: %w", err)
 	}
 	return nil
+}
+
+// Version 从技能入口文件的 frontmatter 里读 version 字段，没有时返回空串。
+// 既接受顶层的 version:，也接受 metadata: 下缩进的 version:（其他技能常用这种写法）。
+func Version(data []byte) string {
+	lines := strings.Split(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n")
+	if len(lines) == 0 || strings.TrimSpace(lines[0]) != "---" {
+		return ""
+	}
+	inMetadata := false
+	for _, line := range lines[1:] {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "---" {
+			break
+		}
+		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+			continue
+		}
+		key, val, ok := strings.Cut(trimmed, ":")
+		if !ok {
+			continue
+		}
+		key = strings.TrimSpace(key)
+		indented := line != strings.TrimLeft(line, " \t")
+		if !indented {
+			inMetadata = false
+			switch key {
+			case "version":
+				return unquote(val)
+			case "metadata":
+				inMetadata = true
+			}
+			continue
+		}
+		if inMetadata && key == "version" {
+			return unquote(val)
+		}
+	}
+	return ""
+}
+
+// compareVersions 按点分数字比较两个版本号，返回 -1、0 或 1。
+// 前缀 v、预发布后缀（-beta）与 +build 元数据不参与比较。
+func compareVersions(a, b string) int {
+	as, bs := versionNumbers(a), versionNumbers(b)
+	n := len(as)
+	if len(bs) > n {
+		n = len(bs)
+	}
+	for i := 0; i < n; i++ {
+		var av, bv int
+		if i < len(as) {
+			av = as[i]
+		}
+		if i < len(bs) {
+			bv = bs[i]
+		}
+		switch {
+		case av < bv:
+			return -1
+		case av > bv:
+			return 1
+		}
+	}
+	return 0
+}
+
+func versionNumbers(v string) []int {
+	v = strings.TrimPrefix(strings.TrimSpace(v), "v")
+	if i := strings.IndexAny(v, "-+"); i >= 0 {
+		v = v[:i]
+	}
+	parts := strings.Split(v, ".")
+	out := make([]int, 0, len(parts))
+	for _, p := range parts {
+		n := 0
+		for _, r := range p {
+			if r < '0' || r > '9' {
+				break
+			}
+			if n < 1e9 {
+				n = n*10 + int(r-'0')
+			}
+		}
+		out = append(out, n)
+	}
+	return out
+}
+
+// unquote 去掉 version 值两边可能存在的引号与空白。
+func unquote(v string) string {
+	return strings.Trim(strings.TrimSpace(v), `"'`)
 }
 
 // validateSkill 只接受单层目录名，避免把文件写到 <Path> 之外。

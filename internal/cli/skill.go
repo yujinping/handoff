@@ -7,7 +7,6 @@ import (
 	"strings"
 	"text/tabwriter"
 
-	"github.com/yujinping/handoff/internal/buildinfo"
 	"github.com/yujinping/handoff/internal/skillinstall"
 	"github.com/yujinping/handoff/skills"
 )
@@ -17,7 +16,7 @@ const skillName = "handoff"
 
 func cmdSkill(args []string) int {
 	if len(args) == 0 {
-		fmt.Fprintln(os.Stderr, "用法: handoff skill install [--dir D] [--check] [--json]")
+		fmt.Fprintln(os.Stderr, "用法: handoff skill install [--dir D] [--check] [--force] [--json]")
 		return 2
 	}
 	switch args[0] {
@@ -31,12 +30,13 @@ func cmdSkill(args []string) int {
 
 func cmdSkillInstall(args []string) int {
 	var dirs stringList
-	var check, asJSON bool
-	fs := newFlagSet("skill install")
-	fs.Var(&dirs, "dir", "目标技能根目录，可重复；省略则自动探测本机客户端")
-	fs.BoolVar(&check, "check", false, "只比对是否一致，不写文件")
-	fs.BoolVar(&asJSON, "json", false, "输出 JSON")
-	if err := fs.Parse(args); err != nil {
+	var check, force, asJSON bool
+	flags := newFlagSet("skill install")
+	flags.Var(&dirs, "dir", "目标技能根目录，可重复；省略则自动探测本机客户端")
+	flags.BoolVar(&check, "check", false, "只比对是否一致，不写文件")
+	flags.BoolVar(&force, "force", false, "覆盖本地版本更高的副本")
+	flags.BoolVar(&asJSON, "json", false, "输出 JSON")
+	if err := flags.Parse(args); err != nil {
 		return 2
 	}
 
@@ -52,7 +52,12 @@ func cmdSkillInstall(args []string) int {
 		return fail("没找到本机 AI 客户端技能目录：用 --dir 指定一个")
 	}
 
-	results, err := skillinstall.Install(skills.Files, skillName, targets, check)
+	srcVersion := ""
+	if data, err := skills.Files.ReadFile(skillName + "/" + skillinstall.SkillFile); err == nil {
+		srcVersion = skillinstall.Version(data)
+	}
+
+	results, err := skillinstall.Install(skills.Files, skillName, targets, skillinstall.Options{Check: check, Force: force})
 	if err != nil {
 		return fail("%v", err)
 	}
@@ -75,10 +80,25 @@ func cmdSkillInstall(args []string) int {
 	}
 	_ = tw.Flush()
 
+	newer := 0
+	for _, r := range results {
+		if r.State == skillinstall.LocalNewer {
+			newer++
+		}
+	}
+	if newer > 0 {
+		if check {
+			fmt.Printf("\n%d 个目录的本地副本版本比内置（%s）更新，无需处理。\n", newer, skillVersionLabel(srcVersion))
+		} else {
+			fmt.Printf("\n%d 个目录的副本版本比内置（%s）更新，已跳过；需要覆盖加 --force。\n", newer, skillVersionLabel(srcVersion))
+		}
+	}
 	if check {
-		fmt.Printf("\n技能 %s（内置 %s）比对完成；不一致时运行 handoff skill install\n", skillName, buildinfo.Version)
+		fmt.Printf("\n技能 %s（内置 %s）比对完成；不一致时运行 handoff skill install\n", skillName, skillVersionLabel(srcVersion))
+	} else if newer > 0 {
+		fmt.Printf("\n技能 %s（内置 %s）已处理 %d 个目录，其中 %d 个保留本地更高版本。\n", skillName, skillVersionLabel(srcVersion), len(results), newer)
 	} else {
-		fmt.Printf("\n技能 %s 已装到 %d 个目录；新开的会话即可使用。\n", skillName, len(results))
+		fmt.Printf("\n技能 %s（内置 %s）已装到 %d 个目录；新开的会话即可使用。\n", skillName, skillVersionLabel(srcVersion), len(results))
 	}
 	return skillExitCode(results, check)
 }
@@ -120,6 +140,14 @@ func skillExitCode(results []skillinstall.Result, check bool) int {
 		}
 	}
 	return 0
+}
+
+// skillVersionLabel 把版本号格式化成展示用文案。
+func skillVersionLabel(v string) string {
+	if v == "" {
+		return "无版本号"
+	}
+	return "v" + v
 }
 
 // targetName 给 --dir 指定的目标一个可读的名字：~/.agents/skills -> agents。
